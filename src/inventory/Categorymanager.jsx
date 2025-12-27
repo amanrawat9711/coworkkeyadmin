@@ -1,0 +1,466 @@
+import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import Swal from 'sweetalert2';
+import { getCategories, createCategory, updateCategory, deleteCategory } from '../api';
+import Navbar from '../components/common/Navbar';
+import Sidebar from '../components/common/Sidebar';
+
+const CategoryManager = () => {
+  const [categories, setCategories] = useState([]);
+  const [form, setForm] = useState({ name: '', description: '' });
+  const [editingId, setEditingId] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    fetchAllCategories();
+  }, []);
+
+  const fetchAllCategories = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await getCategories();
+      const categoryList = response.success
+        ? Array.isArray(response.body)
+          ? response.body
+          : response.body?.data || []
+        : [];
+
+      if (!Array.isArray(categoryList)) {
+        throw new Error('Invalid category format');
+      }
+
+      const sortedCategories = categoryList.sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
+      setCategories(sortedCategories);
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      setError('Failed to load categories: ' + error.message);
+      setCategories([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+  };
+
+  const validateForm = () => {
+    if (!form.name.trim()) {
+      Swal.fire({
+        title: 'Error',
+        text: 'Category name is required.',
+        icon: 'error',
+        timer: 1500,
+        showConfirmButton: false,
+        customClass: {
+          popup: 'swal2-custom-popup',
+          title: 'swal2-custom-title',
+          content: 'swal2-custom-content',
+        },
+      });
+      return false;
+    }
+    if (
+      categories.some(
+        (cat) =>
+          cat.name.toLowerCase() === form.name.toLowerCase().trim() &&
+          cat.id !== editingId
+      )
+    ) {
+      Swal.fire({
+        title: 'Error',
+        text: 'Category name must be unique.',
+        icon: 'error',
+        timer: 1500,
+        showConfirmButton: false,
+        customClass: {
+          popup: 'swal2-custom-popup',
+          title: 'swal2-custom-title',
+          content: 'swal2-custom-content',
+        },
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!validateForm()) return;
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const formData = { name: form.name.trim(), description: form.description.trim() };
+      const response = editingId
+        ? await updateCategory(editingId, formData)
+        : await createCategory(formData);
+
+      if (!response.success) {
+        throw new Error(
+          response.error || `Failed to ${editingId ? 'update' : 'create'} category`
+        );
+      }
+
+      Swal.fire({
+        title: 'Success',
+        text: `Category ${editingId ? 'updated' : 'created'} successfully!`,
+        icon: 'success',
+        timer: 1000,
+        showConfirmButton: false,
+        customClass: {
+          popup: 'swal2-custom-popup',
+          title: 'swal2-custom-title',
+          content: 'swal2-custom-content',
+        },
+      });
+      setForm({ name: '', description: '' });
+      setEditingId(null);
+      await fetchAllCategories();
+    } catch (error) {
+      console.error('Error submitting form:', error);
+      setError(`Failed to ${editingId ? 'update' : 'create'} category: ${error.message}`);
+      Swal.fire({
+        title: 'Error',
+        text: `Failed to ${editingId ? 'update' : 'create'} category.`,
+        icon: 'error',
+        timer: 1500,
+        showConfirmButton: false,
+        customClass: {
+          popup: 'swal2-custom-popup',
+          title: 'swal2-custom-title',
+          content: 'swal2-custom-content',
+        },
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleEdit = (category) => {
+    setForm({ name: category.name, description: category.description || '' });
+    setEditingId(category.id);
+  };
+
+  const handleCancelEdit = () => {
+    setForm({ name: '', description: '' });
+    setEditingId(null);
+  };
+
+  const handleDelete = async (categoryId, categoryName) => {
+    const result = await Swal.fire({
+      title: 'Are you sure?',
+      text: `Delete category "${categoryName}"? This cannot be undone.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      cancelButtonColor: '#3085d6',
+      confirmButtonText: 'Delete',
+      cancelButtonText: 'Cancel',
+      customClass: {
+        popup: 'swal2-custom-popup',
+        title: 'swal2-custom-title',
+        content: 'swal2-custom-content',
+        confirmButton: 'swal2-custom-confirm',
+        cancelButton: 'swal2-custom-cancel',
+      },
+    });
+
+    if (result.isConfirmed) {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const response = await deleteCategory(categoryId);
+        if (!response.success) {
+          throw new Error(response.error || 'Failed to delete category');
+        }
+        Swal.fire({
+          title: 'Deleted',
+          text: 'Category deleted successfully!',
+          icon: 'success',
+          timer: 1000,
+          showConfirmButton: false,
+          customClass: {
+            popup: 'swal2-custom-popup',
+            title: 'swal2-custom-title',
+            content: 'swal2-custom-content',
+          },
+        });
+        await fetchAllCategories();
+      } catch (error) {
+        console.error('Error deleting category:', error);
+        setError(`Failed to delete category: ${error.message}`);
+        Swal.fire({
+          title: 'Error',
+          text: 'Failed to delete category.',
+          icon: 'error',
+          timer: 1500,
+          showConfirmButton: false,
+          customClass: {
+            popup: 'swal2-custom-popup',
+            title: 'swal2-custom-title',
+            content: 'swal2-custom-content',
+          },
+        });
+      } finally {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-100 dark:bg-gray-900">
+      <Navbar onSidebarToggle={() => setSidebarCollapsed(!sidebarCollapsed)} />
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+      />
+      <div className={`transition-all duration-300 ${sidebarCollapsed ? 'pl-12' : 'pl-48'} pt-12 px-4`}>
+        <div className="max-w-3xl mx-auto px-4 sm:px-4 py-4">
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-4 mb-4"
+          >
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white mb-3 flex items-center">
+              <svg className="w-4 h-4 mr-1 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h18M3 6h18M3 14h18M3 18h18"></path>
+              </svg>
+              {editingId ? 'Edit Category' : 'Create Category'}
+            </h2>
+            {error && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3 }}
+                className="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-200 p-2 rounded-md mb-3 text-xs flex justify-between items-center"
+              >
+                <span>{error}</span>
+                <button
+                  onClick={fetchAllCategories}
+                  className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 font-medium text-xs"
+                >
+                  Retry
+                </button>
+              </motion.div>
+            )}
+            <form onSubmit={handleSubmit}>
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="name" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-0.5">
+                    Category Name
+                  </label>
+                  <input
+                    type="text"
+                    name="name"
+                    id="name"
+                    placeholder="Enter category name"
+                    value={form.name}
+                    onChange={handleChange}
+                    required
+                    disabled={isLoading}
+                    className="w-full px-3 py-1.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-md text-xs focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-600 disabled:cursor-not-allowed"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="description" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-0.5">
+                    Description
+                  </label>
+                  <textarea
+                    name="description"
+                    id="description"
+                    placeholder="Enter description (optional)"
+                    value={form.description}
+                    onChange={handleChange}
+                    rows="2"
+                    disabled={isLoading}
+                    className="w-full px-3 py-1.5 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 rounded-md text-xs focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 dark:disabled:bg-gray-600 disabled:cursor-not-allowed"
+                  />
+                </div>
+                <div className="flex gap-1 justify-end">
+                  <motion.button
+                    type="submit"
+                    disabled={isLoading}
+                    whileHover={{ scale: isLoading ? 1 : 1.03 }}
+                    whileTap={{ scale: isLoading ? 1 : 0.98 }}
+                    className="inline-flex items-center px-2 py-1 border border-transparent text-xs font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-1 focus:ring-offset-1 focus:ring-indigo-500 disabled:bg-indigo-400 disabled:cursor-not-allowed"
+                  >
+                    {isLoading ? 'Processing...' : editingId ? 'Update' : 'Create'}
+                  </motion.button>
+                  {editingId && (
+                    <motion.button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      disabled={isLoading}
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.98 }}
+                      className="inline-flex items-center px-2 py-1 border border-gray-300 dark:border-gray-600 text-xs font-medium rounded-md shadow-sm text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-1 focus:ring-offset-1 focus:ring-indigo-500"
+                    >
+                      Cancel
+                    </motion.button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </motion.div>
+
+          <motion.div
+            className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-4"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.3 }}
+          >
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                All Categories
+              </h3>
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {categories.length} items
+              </span>
+            </div>
+            
+            {isLoading ? (
+              <div className="space-y-2">
+                {[...Array(3)].map((_, index) => (
+                  <div
+                    key={index}
+                    className="bg-gray-200 dark:bg-gray-700 h-8 rounded animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : categories.length === 0 ? (
+              <div className="text-center py-4 text-xs text-gray-500 dark:text-gray-400">
+                No categories found. Create one to get started.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-700">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                        Name
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                        Description
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                    {categories.map((cat, index) => (
+                      <motion.tr
+                        key={cat.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.3, delay: index * 0.05 }}
+                      >
+                        <td className="px-3 py-2 whitespace-nowrap text-xs font-medium text-gray-900 dark:text-gray-200">
+                          {cat.name}
+                        </td>
+                        <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                          {cat.description || '-'}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-right text-xs font-medium">
+                          <div className="flex justify-end space-x-1">
+                            <motion.button
+                              onClick={() => handleEdit(cat)}
+                              whileHover={{ scale: 1.05 }}
+                              whileTap={{ scale: 0.95 }}
+                              className="text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300 text-xs px-2 py-1 rounded border border-indigo-600 dark:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20"
+                            >
+                              Edit
+                            </motion.button>
+                            <motion.button
+                              onClick={() => handleDelete(cat.id, cat.name)}
+                              whileHover={{ scale: 1.05 }}
+                              whileTap={{ scale: 0.95 }}
+                              className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 text-xs px-2 py-1 rounded border border-red-600 dark:border-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            >
+                              Delete
+                            </motion.button>
+                          </div>
+                        </td>
+                      </motion.tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </motion.div>
+        </div>
+      </div>
+      <style jsx global>{`
+        .swal2-custom-popup {
+          border-radius: 6px;
+          padding: 12px;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+          background: #ffffff;
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        .dark .swal2-custom-popup {
+          background: #1f2937;
+          color: #e5e7eb;
+        }
+        .swal2-custom-title {
+          font-size: 0.875rem;
+          font-weight: 600;
+          color: #1f2937;
+          margin-bottom: 6px;
+        }
+        .dark .swal2-custom-title {
+          color: #ffffff;
+        }
+        .swal2-custom-content {
+          font-size: 0.75rem;
+          color: #4b5563;
+        }
+        .dark .swal2-custom-content {
+          color: #d1d5db;
+        }
+        .swal2-custom-confirm {
+          background-color: #d33;
+          color: #ffffff;
+          border-radius: 4px;
+          padding: 5px 10px;
+          font-size: 0.75rem;
+          font-weight: 500;
+          transition: background-color 0.2s;
+        }
+        .swal2-custom-confirm:hover {
+          background-color: #b91c1c;
+        }
+        .swal2-custom-cancel {
+          background-color: #e5e7eb;
+          color: #1f2937;
+          border-radius: 4px;
+          padding: 5px 10px;
+          font-size: 0.75rem;
+          font-weight: 500;
+          transition: background-color 0.2s;
+        }
+        .dark .swal2-custom-cancel {
+          background-color: #4b5563;
+          color: #e5e7eb;
+        }
+        .swal2-custom-cancel:hover {
+          background-color: #d1d5db;
+        }
+        .dark .swal2-custom-cancel:hover {
+          background-color: #6b7280;
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default CategoryManager;

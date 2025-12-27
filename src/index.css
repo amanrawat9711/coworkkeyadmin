@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@keyframes borderBeam {
+  0% {
+    transform: translateX(calc(-1 * var(--beam-width)));
+  }
+  100% {
+    transform: translateX(calc(4 * var(--beam-width)));
+  }
+}
+
+.border-beam-animation {
+  border: 2px solid transparent;
+  box-shadow: 0 0 20px var(--beam-color);
+  animation: borderBeam var(--beam-duration) linear infinite;
+}
